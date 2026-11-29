@@ -103,8 +103,10 @@ pip install -r requirements-image.txt
 
 # Object detection (live webcam + YOLOv8n)
 pip install -r requirements-vision.txt
-# Linux runtime libs for OpenCV + the USB device scan:
-sudo apt install -y libgl1 libglib2.0-0 usbutils
+# Linux runtime libs for OpenCV + USB/webcam scan (V4L2):
+sudo apt install -y libgl1 libglib2.0-0 usbutils v4l-utils
+# Webcam access without root (/dev/video* is owned by the 'video' group):
+sudo usermod -aG video "$USER"    # then log out / back in
 
 # Anonymous mode (Tor), Linux:
 sudo apt install -y tor torsocks

@@ -21,6 +21,8 @@ Clean label feed for the assistant:
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
 import time
 from typing import Callable, Dict, List, Optional
@@ -158,10 +160,23 @@ class VisionEngine:
 
         if _is_windows() and hasattr(cv2, "CAP_DSHOW"):
             cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
+        elif (os.name == "posix" and sys.platform != "darwin"
+              and hasattr(cv2, "CAP_V4L2")):
+            # Linux: force the V4L2 backend (uvcvideo /dev/video*), not GStreamer
+            cap = cv2.VideoCapture(self.camera_index, cv2.CAP_V4L2)
+            if not cap.isOpened():          # retry with default backend
+                cap.release()
+                cap = cv2.VideoCapture(self.camera_index)
         else:
             cap = cv2.VideoCapture(self.camera_index)
         if not cap or not cap.isOpened():
             self.on_status(f"[X] Could not open webcam {self.camera_index}.")
+            try:
+                from . import devices
+                for ln in devices.camera_diagnostics():
+                    self.on_status("    " + ln)
+            except Exception:
+                pass
             self._running = False
             return
 

@@ -196,35 +196,148 @@ def list_audio() -> Dict[str, List[Dict]]:
 # ════════════════════════════════════════════════════════════════════════
 #  Cameras (webcams)
 # ════════════════════════════════════════════════════════════════════════
-def list_cameras(max_index: int = 5) -> List[Dict]:
-    """Return [{index, name}] of working cameras (best-effort)."""
-    cams: List[Dict] = []
-    # Try OpenCV probing first (works on all platforms)
+def _is_linux() -> bool:
+    return os.name == "posix" and sys.platform != "darwin"
+
+
+def _v4l2_name(index: int) -> str:
+    """Read a camera's product name from sysfs (no device open)."""
+    try:
+        with open(f"/sys/class/video4linux/video{index}/name") as fh:
+            return fh.read().strip() or f"camera {index}"
+    except Exception:
+        return f"camera {index}"
+
+
+def _cameras_linux() -> List[Dict]:
+    """
+    V4L2-aware camera list. Modern UVC webcams expose several /dev/videoN nodes
+    (capture + metadata); only capture nodes return frames, so we either trust
+    `v4l2-ctl --list-devices` (no grab) or verify each node with a quick V4L2
+    open+read and keep the ones that actually deliver an image.
+    """
+    import glob
+    nodes = sorted(glob.glob("/dev/video*"),
+                   key=lambda p: int(re.search(r"(\d+)$", p).group(1)) if re.search(r"(\d+)$", p) else 0)
+    if not nodes:
+        return []
+
+    # Preferred: v4l2-ctl groups nodes by physical device and names them.
+    exe = shutil.which("v4l2-ctl")
+    if exe:
+        try:
+            res = subprocess.run([exe, "--list-devices"], capture_output=True,
+                                 text=True, timeout=5)
+            cams: List[Dict] = []
+            cur_name = None
+            for line in res.stdout.splitlines():
+                if line and not line.startswith(("\t", " ")):
+                    cur_name = line.split("(")[0].strip().rstrip(":") or "camera"
+                elif "/dev/video" in line:
+                    m = re.search(r"/dev/video(\d+)", line)
+                    if m and cur_name is not None:
+                        # first node of each device is the capture node
+                        if not any(c["name"] == cur_name for c in cams):
+                            cams.append({"index": int(m.group(1)), "name": cur_name})
+            if cams:
+                return cams
+        except Exception:
+            pass
+
+    # Fallback: verify nodes with OpenCV's V4L2 backend (keeps only ones with frames).
+    cams = []
     try:
         import cv2
-        backend = cv2.CAP_DSHOW if os.name == "nt" else 0
-        for i in range(max_index):
-            cap = cv2.VideoCapture(i, backend) if backend else cv2.VideoCapture(i)
+        for path in nodes:
+            idx = int(re.search(r"(\d+)$", path).group(1))
+            cap = cv2.VideoCapture(idx, getattr(cv2, "CAP_V4L2", 200))
             try:
-                if cap.isOpened():
-                    ok, _ = cap.read()
-                    if ok:
-                        cams.append({"index": i, "name": f"camera {i}"})
+                if cap.isOpened() and cap.read()[0]:
+                    cams.append({"index": idx, "name": _v4l2_name(idx)})
             finally:
                 cap.release()
         if cams:
             return cams
     except Exception:
         pass
-    # Linux fallback: /dev/video*
+
+    # Last resort: list the device nodes as-is (can't confirm which capture).
+    return [{"index": int(re.search(r"(\d+)$", p).group(1)), "name": _v4l2_name(
+        int(re.search(r"(\d+)$", p).group(1)))} for p in nodes]
+
+
+def list_cameras(max_index: int = 8) -> List[Dict]:
+    """Return [{index, name}] of working cameras (best-effort)."""
+    if _is_linux():
+        cams = _cameras_linux()
+        if cams:
+            return cams
+    # OpenCV probing (Windows / macOS / Linux fallback)
+    cams = []
     try:
-        import glob
-        for path in sorted(glob.glob("/dev/video*")):
-            m = re.search(r"(\d+)$", path)
-            cams.append({"index": int(m.group(1)) if m else len(cams), "name": path})
+        import cv2
+        if os.name == "nt" and hasattr(cv2, "CAP_DSHOW"):
+            backend = cv2.CAP_DSHOW
+        elif _is_linux() and hasattr(cv2, "CAP_V4L2"):
+            backend = cv2.CAP_V4L2
+        else:
+            backend = 0
+        for i in range(max_index):
+            cap = cv2.VideoCapture(i, backend) if backend else cv2.VideoCapture(i)
+            try:
+                if cap.isOpened() and cap.read()[0]:
+                    cams.append({"index": i, "name": f"camera {i}"})
+            finally:
+                cap.release()
     except Exception:
         pass
     return cams
+
+
+def camera_diagnostics() -> List[str]:
+    """
+    Linux webcam-driver diagnostics: device nodes, the uvcvideo kernel driver,
+    read/write permission (the `video` group), and whether v4l-utils is present.
+    Returns hint lines; empty-ish on non-Linux.
+    """
+    out: List[str] = []
+    if not _is_linux():
+        return out
+    import glob
+    nodes = sorted(glob.glob("/dev/video*"))
+    if not nodes:
+        out.append("[X] No /dev/video* nodes - no webcam detected by the kernel.")
+        out.append("    Plug the webcam in; for USB cams the 'uvcvideo' driver "
+                   "should bind it (check: dmesg | grep -i uvc).")
+        return out
+    out.append(f"[OK] Video nodes: {', '.join(nodes)}")
+
+    # uvcvideo driver loaded?
+    if os.path.isdir("/sys/module/uvcvideo"):
+        out.append("[OK] uvcvideo driver loaded (USB Video Class).")
+    else:
+        loaded = False
+        try:
+            loaded = "uvcvideo" in subprocess.run(
+                ["lsmod"], capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            pass
+        out.append("[OK] uvcvideo driver loaded." if loaded else
+                   "[!] uvcvideo not loaded - try: sudo modprobe uvcvideo")
+
+    # permissions on the first node (the 'video' group owns /dev/video*)
+    first = nodes[0]
+    if os.access(first, os.R_OK | os.W_OK):
+        out.append(f"[OK] Read/write access to {first}.")
+    else:
+        user = os.environ.get("USER", "your user")
+        out.append(f"[!] No access to {first} - add yourself to the 'video' group:")
+        out.append(f"    sudo usermod -aG video {user}   (then log out/in)")
+
+    out.append("[OK] v4l-utils present (v4l2-ctl)." if shutil.which("v4l2-ctl")
+               else "[!] v4l-utils missing - install for diagnostics: "
+                    "sudo apt install v4l-utils")
+    return out
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -264,4 +377,5 @@ def scan_lines() -> List[str]:
             out.append(f"     🎥 [{c['index']}] {c['name']}")
     else:
         out.append("[!] No cameras detected.")
+        out.extend("     " + ln for ln in camera_diagnostics())
     return out

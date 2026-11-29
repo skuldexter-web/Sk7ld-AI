@@ -52,12 +52,24 @@ install_system_deps() {
   #   portaudio19-dev -> sounddevice (mic),  libsndfile1 -> soundfile,
   #   espeak-ng       -> pyttsx3 spoken replies,  ffmpeg -> whisper decoding
   # core app + tor + audio drivers + usbutils (device scan) + OpenCV runtime libs
+  # + v4l-utils (Video4Linux webcam tooling for Object-Detection Mode)
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq \
     python3 python3-pip python3-tk python3-venv git curl \
     build-essential tor torsocks \
     portaudio19-dev libportaudio2 libsndfile1 espeak-ng ffmpeg \
-    usbutils libgl1 libglib2.0-0 2>/dev/null
-  ok "System packages ready (tor, portaudio, espeak-ng, ffmpeg, usbutils, OpenCV libs)"
+    usbutils libgl1 libglib2.0-0 v4l-utils 2>/dev/null
+  ok "System packages ready (tor, portaudio, espeak-ng, ffmpeg, usbutils, v4l-utils, OpenCV libs)"
+
+  # webcam access: /dev/video* is owned by the 'video' group. Add the real user
+  # so Object-Detection Mode can open the camera without root.
+  local REAL_USER="${SUDO_USER:-$USER}"
+  if [[ -n "$REAL_USER" && "$REAL_USER" != "root" ]]; then
+    if id -nG "$REAL_USER" 2>/dev/null | grep -qw video; then
+      ok "User '$REAL_USER' already in the 'video' group (webcam access)"
+    elif $SUDO usermod -aG video "$REAL_USER" 2>/dev/null; then
+      warn "Added '$REAL_USER' to the 'video' group - log out/in for webcam access"
+    fi
+  fi
 }
 
 # pip wrapper that works on PEP-668 "externally managed" systems (Kali/Debian)
