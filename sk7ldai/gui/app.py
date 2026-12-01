@@ -41,6 +41,7 @@ from .. import voice as voicemod
 from .. import imagegen as imgmod
 from .. import vision as visionmod
 from .. import devices as devmod
+from .. import sysagent as sysmod
 from .. import anon as anonmod
 from .. import netinfo
 from .. import updater
@@ -403,6 +404,7 @@ class Sk7ldAIApp(ctk.CTk):
         self.hint_label = ctk.CTkLabel(
             P, justify="left", anchor="w", font=self.font(10, mono=True),
             text="> try:\n  scan 10.0.0.5\n  subdomains of site.com\n"
+                 "  open wireshark\n  look up <topic>\n"
                  "  what do you see?\n  make a wolf image\n"
                  "  system update\n  update yourself")
         self.hint_label.pack(padx=14, pady=(6, 10), anchor="w")
@@ -875,6 +877,13 @@ class Sk7ldAIApp(ctk.CTk):
             self._gen_image_run(self._image_subject(prompt))
             return
 
+        # system-agent intent -> open an app / browser search / mail / calendar.
+        # Built into SK7LD-AI; it ALWAYS asks before doing anything on the system.
+        intent = sysmod.parse_intent(prompt)
+        if intent is not None:
+            self._run_system_agent(intent)
+            return
+
         if self.code_mode:
             self._start_code(prompt)
             return
@@ -897,6 +906,28 @@ class Sk7ldAIApp(ctk.CTk):
         if chosen_target:
             self.locked_target = chosen_target
         self._start_tool_run(action, chosen_target)
+
+    # ── system agent (open apps / search / mail / calendar) ─────────────
+    def _run_system_agent(self, intent: dict):
+        """Always confirm, then run a local system action."""
+        theme = get_theme(self.current_theme_name)
+        desc = intent.get("desc", "do that")
+        extra = ""
+        if intent.get("kind") == "search" and self.anon_on:
+            extra = "\n\n(Note: this opens your normal browser, not through Tor.)"
+        sure = ConfirmDialog(
+            self, "Confirm action",
+            f"You asked me to {desc}.\n\nAre you sure you want to start?{extra}",
+            theme).show()
+        if not sure:
+            self.append_chat("SK7LD-AI", "Standing down — I won't do it.")
+            return
+        ok, msg = sysmod.run_intent(intent)
+        self.append_chat("SK7LD-AI", msg if ok else f"Couldn't do that: {msg}")
+        if ok and self.voice_mode and voicemod.tts_available():
+            self.voice.speak(msg,
+                             on_start=lambda: self.after(0, self._show_orb, "talking"),
+                             on_done=lambda: self.after(0, self._hide_orb))
 
     def _start_ai_chat(self, prompt: str):
         control = self._new_job()

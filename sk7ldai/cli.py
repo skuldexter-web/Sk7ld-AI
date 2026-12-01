@@ -83,6 +83,20 @@ class VikingCLI:
                 print(f"  {R}[X] {exc}{NC}")
 
     # ── built-ins ───────────────────────────────────────────────────────
+    def _agent_intent(self, text):
+        from . import sysagent
+        return sysagent.parse_intent(text)
+
+    def _run_agent(self, intent):
+        from . import sysagent
+        ans = input(f"\n  {Y}{intent['desc'].capitalize()} - are you sure? "
+                    f"[y/N]: {NC}").strip().lower()
+        if ans != "y":
+            print(f"  {D}Standing down.{NC}")
+            return
+        ok, msg = sysagent.run_intent(intent)
+        print(f"  {G if ok else R}{msg}{NC}")
+
     def _status(self):
         up = "online" if self.client.is_up() else "offline"
         print(f"\n  Model  : {G}{self.client.model}{NC}")
@@ -252,6 +266,12 @@ class VikingCLI:
                 self.code_mode = True; print("  [OK] Code Mode ON"); continue
             if low == "code off":
                 self.code_mode = False; print("  [OK] Code Mode OFF"); continue
+
+            # system-agent: open app / web search / mail / calendar (always confirm)
+            intent = self._agent_intent(text)
+            if intent is not None:
+                self._run_agent(intent)
+                continue
 
             if self.code_mode:
                 self._code_oneshot(text)

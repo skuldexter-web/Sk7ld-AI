@@ -28,6 +28,7 @@ The chat window doesn't just *talk* about security tools — it **detects your i
 - **5 themes**: **`sk7ld`** (cyan + purple, default), **`v1ru5`** (green neural node), **`Cvlt of Baph0mau5`** (crimson + gold), **`black and white`** (monochrome dark) and **`white and black`** (monochrome light). Switch live from the sidebar.
 
 ### New in this build
+- **🤖 Built-in system agent** — SK7LD-AI can act on your own machine: **open programs & tools** (*"open Wireshark"*, *"launch a terminal"*, *"start metasploit"* — CLI tools open inside a terminal), **search the web** (*"look up CVE-2024-3400"* opens your browser), and **open your mail or calendar** (*"open my mail"*, *"open the agenda"*). It's part of the default personality, not a toggle — and it **always asks you to confirm** ("are you sure?") before it opens or runs anything. Cross-platform (Linux/Windows), no extra dependencies.
 - **🛡️ Authorised-use disclaimer** — a one-time gate on first launch states the rules of engagement (own/authorised targets only). Accept once (**I AGREE — ENTER**) and it's remembered; **Decline & Exit** closes the app.
 - **🎤 Voice mode** — talk to SK7LD-AI and hear it reply. Listening uses **Whisper** (dropdown: `tiny`→`large-v3`, default **`base`** so it won't blow up your PC); speaking uses **Piper voices** or your OS voices. Pull heavier listening/speaking models from the dropdowns. *(Optional audio stack — see Install.)*
 - **🗣️ Wake word "Hey Scot"** — in Voice mode, SK7LD-AI listens for its name. Say *"Hey Scot, scan 10.0.0.5"* and it wakes, strips the name and runs the command. Wake listening is **only** active in Voice mode (never in CLI).
@@ -168,6 +169,7 @@ Sk7ld-AI/
 │   ├── imagegen.py              # text-to-image (diffusers, optional)
 │   ├── vision.py                # webcam object detection — YOLOv8n (optional)
 │   ├── devices.py               # hardware scan: USB SDR/GPS/wifi/BT, mics, cams
+│   ├── sysagent.py              # system agent: open apps, web search, mail, calendar
 │   ├── data/blackarch.json      # 1,700+ BlackArch tools, Kali-filtered + de-duped
 │   ├── ollama_client.py         # stdlib Ollama wrapper (list/pull/generate/chat)
 │   ├── installer.py             # apt→pip→go→git install engine (confirm-gated)
