@@ -25,3 +25,4 @@ py-modules = ["sk7ld_ai"]
 
 [tool.setuptools.package-data]
 "sk7ldai.data" = ["*.json"]
+"sk7ldai" = ["knowledge/**/*.md"]

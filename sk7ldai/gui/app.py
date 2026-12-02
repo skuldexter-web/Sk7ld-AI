@@ -42,12 +42,14 @@ from .. import imagegen as imgmod
 from .. import vision as visionmod
 from .. import devices as devmod
 from .. import sysagent as sysmod
+from .. import skills as knowmod
+from .. import hashtools as hashmod
 from .. import anon as anonmod
 from .. import netinfo
 from .. import updater
 from ..osenv import is_windows
 from .dialogs import (ConfirmDialog, ToolChoiceDialog, InstallModelDialog,
-                      PersonaDialog, DisclaimerDialog)
+                      PersonaDialog, DisclaimerDialog, SkillCreateDialog)
 from .visuals import Honeycomb, make_ambient, VoiceOrb
 import re as _re
 
@@ -104,6 +106,10 @@ class Sk7ldAIApp(ctk.CTk):
             on_labels=self._on_vision_labels,
             on_status=lambda m: self.after(0, self._append_line, m))
         self.vision_on = False
+        # knowledge (skills): mode auto/manual/off + manually-pinned skill
+        self.know_mode = config.get_know_mode()
+        self.know_manual = config.get_manual_skill()
+        self._know_loaded = ""
         self._public_ip = None
         self._blink = True
         # streamed-token batching (smooth console, no per-token redraw storm)
@@ -367,6 +373,27 @@ class Sk7ldAIApp(ctk.CTk):
         # DEVICES (hardware discovery)
         self._slabel(P, "DEVICES")
         self.scan_btn = self._sbtn(P, "SCAN HARDWARE", self._scan_devices, pad=(0, 8))
+
+        # KNOWLEDGE (skills)
+        self._slabel(P, "KNOWLEDGE")
+        self.know_mode_menu = ctk.CTkOptionMenu(
+            P, values=["Auto", "Manual", "Off"], command=self._on_know_mode,
+            font=self.font(11, mono=True), corner_radius=10)
+        self.know_mode_menu.set(self.know_mode.capitalize())
+        self.know_mode_menu.pack(padx=14, pady=(0, 2), fill="x")
+        self._reg(self.know_mode_menu, fg_color="glass2", button_color="accent",
+                  button_hover_color="hover", text_color="entry_text")
+        self.skill_menu = ctk.CTkOptionMenu(
+            P, values=self._skill_menu_values(), command=self._on_know_skill,
+            font=self.font(10, mono=True), corner_radius=10)
+        self.skill_menu.pack(padx=14, pady=(0, 2), fill="x")
+        self._reg(self.skill_menu, fg_color="glass2", button_color="accent",
+                  button_hover_color="hover", text_color="entry_text")
+        self.new_skill_btn = self._sbtn(P, "NEW SKILL", self._new_skill, pad=(2, 2))
+        self.know_hint = ctk.CTkLabel(P, text="", anchor="w", font=self.font(9, mono=True))
+        self.know_hint.pack(padx=14, pady=(0, 8), anchor="w", fill="x")
+        self._reg(self.know_hint, text_color="dim")
+        self._refresh_know_readout()
 
         # IMAGE
         self._slabel(P, "IMAGE (txt2img)")
@@ -857,6 +884,23 @@ class Sk7ldAIApp(ctk.CTk):
             self._run_system_update()
             return
 
+        # knowledge (skills) commands: list / use / drop / create
+        if self._try_knowledge_command(prompt, low):
+            return
+
+        # hash / encoding tools: identify a hash, decode an encoding, build the
+        # crack command (and offer to run hashcat). Also triggers on a bare hash.
+        hash_kw = _re.search(
+            r"\b(identify|what|which)\b[^.]*\bhash\b|\bhash[- ]?id\b|\bdecode\b|"
+            r"\bcrack\b[^.]*\bhash\b|\bcrack this\b|\bwhat (kind|type) of hash\b|"
+            r"\bhashcat\b|\bjohn the ripper\b", low)
+        if hash_kw or hashmod.is_bare_target(prompt):
+            cand = hashmod.extract_candidate(prompt)
+            if cand:
+                crack = bool(_re.search(r"\bcrack\b", low))
+                self._run_hashtools(cand, offer_crack=crack)
+                return
+
         # vision query -> answer from the live object detector
         if _re.search(r"\bwhat\b.*\b(do you |can you |you )?see\b|"
                       r"\bwhat'?s? (on |in )?(the )?(camera|webcam|screen|view)\b|"
@@ -907,6 +951,55 @@ class Sk7ldAIApp(ctk.CTk):
             self.locked_target = chosen_target
         self._start_tool_run(action, chosen_target)
 
+    # ── hash tools (identify / decode / crack) ──────────────────────────
+    def _run_hashtools(self, candidate: str, offer_crack: bool = False):
+        self.append_chat("SK7LD-AI", hashmod.report(candidate))
+        if not offer_crack:
+            return
+        import shutil
+        guesses = hashmod.identify(candidate)
+        if not (guesses and guesses[0].hashcat_mode):
+            return
+        if not shutil.which("hashcat"):
+            self._append_line("[!] hashcat not installed - install it to crack here "
+                              "(sudo apt install hashcat).")
+            return
+        g = guesses[0]
+        theme = get_theme(self.current_theme_name)
+        if not ConfirmDialog(
+                self, "Run hashcat?",
+                f"Write the hash to a file and launch hashcat (-m {g.hashcat_mode}, "
+                f"{g.name}) in a terminal now?\n\nThis is GPU-bound and can take a "
+                f"long time. Authorised hashes only.", theme).show():
+            return
+        self._launch_hashcat(candidate, g)
+
+    def _launch_hashcat(self, candidate: str, guess):
+        import time as _time
+        try:
+            outdir = os.path.join(os.path.expanduser("~"), "sk7ld-ai-hashes")
+            os.makedirs(outdir, exist_ok=True)
+            hp = os.path.join(outdir, f"hash_{int(_time.time())}.txt")
+            with open(hp, "w", encoding="utf-8") as fh:
+                fh.write(candidate + "\n")
+            wl = hashmod.DEFAULT_WORDLIST
+            cmd = f"hashcat -m {guess.hashcat_mode} -a 0 '{hp}' {wl}; echo; read -p 'done'"
+            # run hashcat inside a fresh terminal
+            term = sysmod._first_on_path(sysmod._TERMINALS) if not is_windows() else None
+            if term:
+                sysmod._launch_detached([term, "-e", "bash", "-lc", cmd])
+                self._append_line(f"[OK] hashcat launched in {term}. Hash file: {hp}")
+            elif is_windows():
+                import subprocess
+                subprocess.Popen(["cmd", "/c", "start", "", "cmd", "/k",
+                                  f"hashcat -m {guess.hashcat_mode} -a 0 \"{hp}\" {wl}"])
+                self._append_line(f"[OK] hashcat launched. Hash file: {hp}")
+            else:
+                self._append_line(f"[!] No terminal found. Run:\n    hashcat -m "
+                                  f"{guess.hashcat_mode} -a 0 '{hp}' {wl}")
+        except Exception as exc:  # noqa: BLE001
+            self._append_line(f"[X] Couldn't launch hashcat: {exc}")
+
     # ── system agent (open apps / search / mail / calendar) ─────────────
     def _run_system_agent(self, intent: dict):
         """Always confirm, then run a local system action."""
@@ -932,12 +1025,19 @@ class Sk7ldAIApp(ctk.CTk):
     def _start_ai_chat(self, prompt: str):
         control = self._new_job()
         self._set_busy(True)
+        # pick knowledge for this question (auto-match / manual / off)
+        skill, knowledge = self._knowledge_for(prompt)
+        self._know_loaded = skill.name if skill else ""
+        if skill:
+            self.append_chat("SYSTEM", f"Knowledge loaded: {skill.name}")
+            self.know_hint.configure(text=f"loaded: {skill.name}"[:46])
         self.append_chat("AI", "")
         buf = []
 
         def run():
             try:
-                for token in self.client.chat_stream(prompt, control=control):
+                for token in self.client.chat_stream(prompt, control=control,
+                                                     knowledge=knowledge):
                     buf.append(token)
                     self._insert_stream(token)
                 self.after(0, self._flush_stream_now)
@@ -1221,6 +1321,105 @@ class Sk7ldAIApp(ctk.CTk):
                     values=[f"camera {c['index']}" for c in cams])
         except Exception:
             pass
+
+    # ── knowledge (skills) ──────────────────────────────────────────────
+    def _skill_menu_values(self):
+        names = [s.name for s in knowmod.list_skills()]
+        return names or ["(no skills)"]
+
+    def _on_know_mode(self, label):
+        self.know_mode = label.strip().lower()
+        config.set_know_mode(self.know_mode)
+        self._refresh_know_readout()
+        self._append_line(f"[~] Knowledge mode -> {label}")
+
+    def _on_know_skill(self, name):
+        sk = next((s for s in knowmod.list_skills() if s.name == name), None)
+        if sk:
+            self.know_manual = sk.id
+            config.set_manual_skill(sk.id)
+            if self.know_mode != "manual":
+                self.know_mode = "manual"
+                config.set_know_mode("manual")
+                self.know_mode_menu.set("Manual")
+            self._refresh_know_readout()
+            self.append_chat("SYSTEM", f"Knowledge pinned: {sk.name} (manual mode).")
+
+    def _refresh_know_readout(self):
+        if self.know_mode == "off":
+            txt = "off"
+        elif self.know_mode == "manual":
+            sk = knowmod.by_name(self.know_manual) if self.know_manual else None
+            txt = f"manual: {sk.name}" if sk else "manual: (pick a skill)"
+        else:
+            txt = f"auto · {len(knowmod.list_skills())} skills"
+        self.know_hint.configure(text=txt[:46])
+
+    def _knowledge_for(self, prompt: str):
+        """Return (skill_or_None, context_block_str) for this prompt + mode."""
+        if self.know_mode == "off":
+            return None, ""
+        if self.know_mode == "manual":
+            sk = knowmod.by_name(self.know_manual) if self.know_manual else None
+        else:
+            sk = knowmod.best_match(prompt)
+        if not sk:
+            return None, ""
+        block = knowmod.context_block(sk, knowmod.budget_for_model(self.client.model))
+        return sk, block
+
+    def _try_knowledge_command(self, prompt: str, low: str) -> bool:
+        """Handle 'list/use/drop/create skill' chat commands. True if handled."""
+        if _re.search(r"\b(list|show|what)\b.*\bskills?\b", low) or low in (
+                "skills", "list skills"):
+            names = ", ".join(s.id for s in knowmod.list_skills()) or "(none)"
+            self.append_chat("SK7LD-AI", f"Knowledge skills ({self.know_mode} mode): {names}")
+            return True
+        m = _re.search(r"\b(?:use|load|activate|pin)\s+(?:the\s+)?(.+?)\s+skill\b", low) or \
+            _re.search(r"\bload\s+skill\s+(.+)", low)
+        if m:
+            sk = knowmod.by_name(m.group(1))
+            if sk:
+                self.know_manual = sk.id
+                config.set_manual_skill(sk.id)
+                self.know_mode = "manual"; config.set_know_mode("manual")
+                self.know_mode_menu.set("Manual"); self.skill_menu.set(sk.name)
+                self._refresh_know_readout()
+                self.append_chat("SK7LD-AI", f"Loaded the {sk.name} skill (manual mode). "
+                                 f"Say \"auto knowledge\" to go back to auto-match.")
+            else:
+                self.append_chat("SK7LD-AI", "No skill matches that. Try 'list skills'.")
+            return True
+        if _re.search(r"\b(drop|unload|forget|clear)\s+(?:the\s+)?skill", low) or \
+                low in ("auto knowledge", "knowledge auto"):
+            self.know_manual = ""; config.set_manual_skill("")
+            self.know_mode = "auto"; config.set_know_mode("auto")
+            self.know_mode_menu.set("Auto")
+            self._refresh_know_readout()
+            self.append_chat("SK7LD-AI", "Back to auto-match knowledge.")
+            return True
+        if _re.search(r"\b(create|make|new|add)\s+(?:a\s+)?skill\b", low):
+            topic = _re.sub(r"^.*?\bskill\b\s*(?:about|for|on|:)?\s*", "", prompt,
+                            flags=_re.I).strip()
+            self._new_skill(topic)
+            return True
+        return False
+
+    def _new_skill(self, topic: str = ""):
+        theme = get_theme(self.current_theme_name)
+        data = SkillCreateDialog(self, theme, topic=topic).show()
+        if not data:
+            return
+        try:
+            path = knowmod.create_skill(
+                data["name"], data["triggers"], data["summary"],
+                data["methodology"], category=data.get("category", "custom"))
+            self.skill_menu.configure(values=self._skill_menu_values())
+            self._refresh_know_readout()
+            self.append_chat("SYSTEM", f"Skill saved: {path.name}. "
+                             f"It'll auto-load when its triggers match.")
+        except Exception as exc:  # noqa: BLE001
+            self.append_chat("SYSTEM", f"Couldn't save skill: {exc}")
 
     def _toggle_voice(self):
         self.voice_mode = bool(self.voice_switch.get())

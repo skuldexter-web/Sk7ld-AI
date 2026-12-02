@@ -8,6 +8,7 @@ dialogs.py - modal CustomTkinter dialogs for Sk7ld-AI.
                          plain AI chat).
   * InstallModelDialog - the "Forge New Model" base-model installer wizard.
   * PersonaDialog      - edit Sk7ld-AI's persona (system prompt).
+  * SkillCreateDialog  - author a new local knowledge skill.
 
 All dialogs are modal and block via wait_window; they are always created on the
 Tk main thread.
@@ -315,6 +316,95 @@ class PersonaDialog(ctk.CTkToplevel):
         self.box.delete("1.0", "end")
         self.box.insert("1.0", DEFAULT_SYSTEM_PROMPT)
         self.result = ("reset", None)
+        self.destroy()
+
+    def _cancel(self):
+        self.result = None
+        self.destroy()
+
+    def show(self):
+        self.master.wait_window(self)
+        return self.result
+
+
+class SkillCreateDialog(ctk.CTkToplevel):
+    """
+    Author a new SK7LD knowledge skill.
+
+    `.show()` returns a dict {name, triggers, summary, methodology, category}
+    or None if cancelled.
+    """
+
+    def __init__(self, master, theme: dict, topic: str = ""):
+        super().__init__(master)
+        self.result = None
+        self.title("New Knowledge Skill")
+        self.geometry("640x560")
+        self.configure(fg_color=theme["sidebar"])
+        self.transient(master)
+        self.after(150, self.grab_set)
+        self._theme = theme
+
+        ctk.CTkLabel(self, text="NEW SK7LD SKILL", text_color=theme["title"],
+                     font=ctk.CTkFont(size=15, weight="bold")).pack(padx=20, pady=(16, 2))
+        ctk.CTkLabel(self, text="Teach SK7LD-AI something. It auto-loads when a "
+                                "question matches the trigger words.",
+                     text_color=theme["sub_col"], font=ctk.CTkFont(size=11),
+                     wraplength=580, justify="left").pack(padx=20, pady=(0, 8))
+
+        self._entries = {}
+        for key, label, hint in (
+                ("name", "Name", "e.g. Bluetooth LE Recon"),
+                ("category", "Category", "e.g. wireless (folder to file it under)"),
+                ("triggers", "Trigger words", "comma-separated: ble, bluetooth, gatt, hci")):
+            ctk.CTkLabel(self, text=label, text_color=theme["sub_col"],
+                         font=ctk.CTkFont(size=11), anchor="w").pack(
+                padx=20, pady=(6, 0), fill="x")
+            e = ctk.CTkEntry(self, placeholder_text=hint, fg_color=theme["box"],
+                             text_color=theme["entry_text"], border_color=theme["border"])
+            e.pack(padx=20, pady=(0, 2), fill="x")
+            self._entries[key] = e
+        self._entries["name"].insert(0, topic or "")
+
+        ctk.CTkLabel(self, text="Summary (one line)", text_color=theme["sub_col"],
+                     font=ctk.CTkFont(size=11), anchor="w").pack(padx=20, pady=(6, 0), fill="x")
+        self._summary = ctk.CTkEntry(self, fg_color=theme["box"],
+                                     text_color=theme["entry_text"],
+                                     border_color=theme["border"])
+        self._summary.pack(padx=20, pady=(0, 2), fill="x")
+
+        ctk.CTkLabel(self, text="Methodology (the knowledge - bullet points work best)",
+                     text_color=theme["sub_col"], font=ctk.CTkFont(size=11),
+                     anchor="w").pack(padx=20, pady=(6, 0), fill="x")
+        self._body = ctk.CTkTextbox(self, fg_color=theme["box"],
+                                    text_color=theme["entry_text"],
+                                    border_color=theme["border"], border_width=1,
+                                    wrap="word", corner_radius=8, height=150)
+        self._body.pack(padx=20, pady=(0, 6), fill="both", expand=True)
+
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(padx=20, pady=(6, 16), fill="x")
+        ctk.CTkButton(row, text="Save skill", fg_color=theme["accent"],
+                      text_color=theme["accent_text"], hover_color=theme["hover"],
+                      command=self._save).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ctk.CTkButton(row, text="Cancel", fg_color=theme["box"],
+                      hover_color=theme["hover"], text_color=theme["text"],
+                      command=self._cancel).pack(side="left", expand=True, fill="x", padx=(6, 0))
+        self.protocol("WM_DELETE_WINDOW", self._cancel)
+
+    def _save(self):
+        name = self._entries["name"].get().strip()
+        body = self._body.get("1.0", "end").strip()
+        if not name or not body:
+            self.title("Name and methodology are required")
+            return
+        self.result = {
+            "name": name,
+            "category": self._entries["category"].get().strip() or "custom",
+            "triggers": self._entries["triggers"].get().strip(),
+            "summary": self._summary.get().strip() or name,
+            "methodology": body,
+        }
         self.destroy()
 
     def _cancel(self):

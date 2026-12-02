@@ -143,10 +143,15 @@ def detect_lang(task: str):
     return "python", "Python", "#"
 
 
-def build_chat_prompt(system: str, prompt: str, few_shot: bool = True) -> str:
+def build_chat_prompt(system: str, prompt: str, few_shot: bool = True,
+                      knowledge: str = "") -> str:
     """Raw completion transcript for a base model, ending in 'Scot:'."""
-    lines = [system.strip(), "", "The following is a conversation between "
-             f"{USER_TAG} and {BOT_TAG}. {BOT_TAG} answers once, in English, then stops.", ""]
+    lines = [system.strip(), ""]
+    if knowledge:
+        lines += [knowledge.strip(), ""]
+    lines += ["The following is a conversation between "
+              f"{USER_TAG} and {BOT_TAG}. {BOT_TAG} answers once, in English, "
+              "then stops.", ""]
     if few_shot:
         for turn in FEW_SHOT:
             tag = USER_TAG if turn["role"] == "user" else BOT_TAG
@@ -297,7 +302,7 @@ class OllamaClient:
             return False
 
     # ── inference (base models: raw completion) ─────────────────────────
-    def _options(self, code: bool = False) -> dict:
+    def _options(self, code: bool = False, big_ctx: bool = False) -> dict:
         return {
             "temperature": 0.2 if code else 0.35,
             "top_p": 0.9,
@@ -305,19 +310,20 @@ class OllamaClient:
             "repeat_penalty": 1.1 if code else 1.25,
             "repeat_last_n": 256,
             "num_predict": 900 if code else 300,
-            "num_ctx": 4096 if code else 2048,
+            # knowledge injection needs more room than a plain chat turn
+            "num_ctx": 4096 if (code or big_ctx) else 2048,
             "stop": CODE_STOPS if code else CHAT_STOPS,
         }
 
     def _stream_generate(self, prompt_text: str, code: bool = False,
-                         control=None) -> Iterator[str]:
+                         control=None, big_ctx: bool = False) -> Iterator[str]:
         """Stream a raw /api/generate completion, guarded against loops."""
         payload = json.dumps({
             "model": self.model,
             "prompt": prompt_text,
             "raw": True,            # no chat template - base model completion
             "stream": True,
-            "options": self._options(code),
+            "options": self._options(code, big_ctx),
         }).encode("utf-8")
         req = urllib.request.Request(
             self.base_url + "/api/generate", data=payload,
@@ -366,18 +372,22 @@ class OllamaClient:
             yield f"\n[!] Cannot reach Ollama node at {self.base_url}: {exc}"
 
     def chat_stream(self, prompt: str, system: Optional[str] = None,
-                    few_shot: bool = True, control=None) -> Iterator[str]:
+                    few_shot: bool = True, control=None,
+                    knowledge: str = "") -> Iterator[str]:
         """
         Yield the assistant's reply token by token. Stops early if `control` is
         cancelled, at the next turn marker, or when the LoopGuard trips.
+        `knowledge` is an optional SK7LD skill reference block to inject.
         (Passing system=CODE_SYSTEM_PROMPT routes to code_stream for
         backward compatibility.)
         """
         if system == CODE_SYSTEM_PROMPT:
             yield from self.code_stream(prompt, control=control)
             return
-        text = build_chat_prompt(system or self.system_prompt, prompt, few_shot)
-        yield from self._stream_generate(text, code=False, control=control)
+        text = build_chat_prompt(system or self.system_prompt, prompt, few_shot,
+                                 knowledge)
+        yield from self._stream_generate(text, code=False, control=control,
+                                         big_ctx=bool(knowledge))
 
     def code_stream(self, task: str, control=None) -> Iterator[str]:
         """

@@ -79,6 +79,33 @@ def set_model(name: str) -> bool:
     return save(cfg)
 
 
+# ── knowledge (skills) settings ─────────────────────────────────────────
+_KNOW_MODES = ("auto", "manual", "off")
+
+
+def get_know_mode() -> str:
+    m = load().get("know_mode")
+    return m if m in _KNOW_MODES else "auto"
+
+
+def set_know_mode(mode: str) -> bool:
+    if mode not in _KNOW_MODES:
+        return False
+    cfg = load()
+    cfg["know_mode"] = mode
+    return save(cfg)
+
+
+def get_manual_skill() -> str:
+    return load().get("manual_skill") or ""
+
+
+def set_manual_skill(skill_id: str) -> bool:
+    cfg = load()
+    cfg["manual_skill"] = skill_id or ""
+    return save(cfg)
+
+
 # ── one-time authorised-use disclaimer ──────────────────────────────────
 def disclaimer_accepted() -> bool:
     return bool(load().get("disclaimer_accepted"))

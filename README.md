@@ -28,6 +28,8 @@ The chat window doesn't just *talk* about security tools — it **detects your i
 - **5 themes**: **`sk7ld`** (cyan + purple, default), **`v1ru5`** (green neural node), **`Cvlt of Baph0mau5`** (crimson + gold), **`black and white`** (monochrome dark) and **`white and black`** (monochrome light). Switch live from the sidebar.
 
 ### New in this build
+- **#️⃣ Hash tools** — paste a hash and SK7LD-AI instantly **identifies** it (algorithm + exact `hashcat -m` mode + john format), and **decodes** reversible encodings (base64/32/hex/URL/ROT13) that only *look* like hashes — so you don't burn GPU time on a base64 string. It builds the **ready-to-run crack command** and can **launch hashcat** for you (with confirmation). Say *"identify this hash …"*, *"decode …"*, *"crack this hash …"*, or just paste the hash. Honest by design: a hash is one-way — the tool speeds up **identification and setup**, not the GPU-bound cracking itself. Comes with a **Hash Identification & Cracking** knowledge skill.
+- **📚 Knowledge / skills** — SK7LD-AI carries its own **red-team knowledge base**: a folder of lean, trigger-matched skills (recon, network, Wi-Fi/war-driving, RF/SDR, web, passwords, privesc, post-ex). Ask a relevant question and it **auto-loads** the matching skill into the model (high-confidence match only, shown as `Knowledge loaded: …`), so answers follow real methodology. Sidebar **KNOWLEDGE** panel: **Auto / Manual / Off**, a skill picker, and **NEW SKILL** to author your own (saved to your knowledge folder, auto-matched from then on). Commands: *"list skills"*, *"use the wifi skill"*, *"drop skill"*, *"create a skill about …"*. Bigger base models get a larger excerpt. Drop any external `.md` skill library into your knowledge folder to extend it.
 - **🤖 Built-in system agent** — SK7LD-AI can act on your own machine: **open programs & tools** (*"open Wireshark"*, *"launch a terminal"*, *"start metasploit"* — CLI tools open inside a terminal), **search the web** (*"look up CVE-2024-3400"* opens your browser), and **open your mail or calendar** (*"open my mail"*, *"open the agenda"*). It's part of the default personality, not a toggle — and it **always asks you to confirm** ("are you sure?") before it opens or runs anything. Cross-platform (Linux/Windows), no extra dependencies.
 - **🛡️ Authorised-use disclaimer** — a one-time gate on first launch states the rules of engagement (own/authorised targets only). Accept once (**I AGREE — ENTER**) and it's remembered; **Decline & Exit** closes the app.
 - **🎤 Voice mode** — talk to SK7LD-AI and hear it reply. Listening uses **Whisper** (dropdown: `tiny`→`large-v3`, default **`base`** so it won't blow up your PC); speaking uses **Piper voices** or your OS voices. Pull heavier listening/speaking models from the dropdowns. *(Optional audio stack — see Install.)*
@@ -170,6 +172,9 @@ Sk7ld-AI/
 │   ├── vision.py                # webcam object detection — YOLOv8n (optional)
 │   ├── devices.py               # hardware scan: USB SDR/GPS/wifi/BT, mics, cams
 │   ├── sysagent.py              # system agent: open apps, web search, mail, calendar
+│   ├── hashtools.py             # hash identify + encoding decode + crack command
+│   ├── skills.py                # knowledge engine: parse/match/inject/create skills
+│   ├── knowledge/               # bundled SK7LD skills (.md, trigger-matched)
 │   ├── data/blackarch.json      # 1,700+ BlackArch tools, Kali-filtered + de-duped
 │   ├── ollama_client.py         # stdlib Ollama wrapper (list/pull/generate/chat)
 │   ├── installer.py             # apt→pip→go→git install engine (confirm-gated)

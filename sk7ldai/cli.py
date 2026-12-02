@@ -57,8 +57,14 @@ class VikingCLI:
         print(f"  {line}")
 
     def _stream_chat(self, prompt: str):
+        from . import skills as sk
+        block = ""
+        s = sk.best_match(prompt)
+        if s:
+            block = sk.context_block(s, sk.budget_for_model(self.client.model))
+            print(f"  {C}[knowledge: {s.name}]{NC}")
         print(f"{G}", end="", flush=True)
-        for token in self.client.chat_stream(prompt):
+        for token in self.client.chat_stream(prompt, knowledge=block):
             sys.stdout.write(token)
             sys.stdout.flush()
         print(f"{NC}\n")
@@ -245,6 +251,12 @@ class VikingCLI:
             if low.startswith("target "):
                 self.target = text.split(None, 1)[1].strip()
                 print(f"  [OK] target locked: {self.target}"); continue
+            if low in ("skills", "list skills"):
+                from . import skills as sk
+                print(f"\n  {B}{Y}Knowledge skills (auto-loaded on match):{NC}")
+                for s in sk.list_skills():
+                    print(f"  {C}-{NC} {s.id:14} {s.name}  {D}({s.source}){NC}")
+                print(); continue
             if low == "persona":
                 print(f"\n  {C}Current persona:{NC}\n  {self.client.system_prompt}\n")
                 continue
@@ -266,6 +278,16 @@ class VikingCLI:
                 self.code_mode = True; print("  [OK] Code Mode ON"); continue
             if low == "code off":
                 self.code_mode = False; print("  [OK] Code Mode OFF"); continue
+
+            # hash tools: identify / decode / crack
+            from . import hashtools as ht
+            hk = low.startswith(("identify", "decode", "crack", "hash")) or \
+                "hashcat" in low or ht.is_bare_target(text)
+            if hk:
+                cand = ht.extract_candidate(text)
+                if cand:
+                    print("\n  " + ht.report(cand).replace("\n", "\n  ") + "\n")
+                    continue
 
             # system-agent: open app / web search / mail / calendar (always confirm)
             intent = self._agent_intent(text)
