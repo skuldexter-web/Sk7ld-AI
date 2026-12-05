@@ -1255,13 +1255,21 @@ class Sk7ldAIApp(ctk.CTk):
 
     # ── object detection (vision) ───────────────────────────────────────
     def _refresh_vision_hint(self):
+        mid = self.vision.model_id
         self.vision_hint.configure(
-            text="ready — flip DETECT MODE" if visionmod.available()
-            else "install: " + visionmod.missing_hint())
+            text="ready — flip DETECT MODE" if visionmod.available(mid)
+            else "install: " + visionmod.missing_hint(mid))
 
     def _on_vision_model(self, label):
-        self.vision.set_model(visionmod.label_to_id(label))
-        self._append_line(f"[~] Detection model -> {label}")
+        mid = visionmod.label_to_id(label)
+        self.vision.set_model(mid)
+        self._refresh_vision_hint()
+        if visionmod.is_vl_model(mid):
+            self._append_line(f"[~] Detection model -> {label} "
+                              "(describes the scene every few seconds; pull with "
+                              f"'ollama pull {mid}')")
+        else:
+            self._append_line(f"[~] Detection model -> {label}")
 
     def _on_camera(self, label):
         m = _re.search(r"(\d+)", label or "0")
@@ -1271,9 +1279,9 @@ class Sk7ldAIApp(ctk.CTk):
     def _toggle_vision(self):
         want = bool(self.vision_switch.get())
         if want:
-            if not visionmod.available():
-                self.append_chat("SYSTEM", "Object detection needs the vision stack:\n  "
-                                 + visionmod.missing_hint())
+            if not visionmod.available(self.vision.model_id):
+                self.append_chat("SYSTEM", "This recognition model needs:\n  "
+                                 + visionmod.missing_hint(self.vision.model_id))
                 self.vision_switch.deselect()
                 return
             self.append_chat("SYSTEM", "Object-detection mode ON — opening the webcam. "

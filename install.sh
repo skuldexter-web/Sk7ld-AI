@@ -130,6 +130,13 @@ install_python_deps() {
       warn "Vision stack failed - install later with:"
       warn "  pip3 install --break-system-packages -r requirements-vision.txt"
     fi
+    # optional VL "describe the scene" model (needs Ollama)
+    if command -v ollama >/dev/null 2>&1; then
+      info "Pulling the optional Qwen2.5-VL vision model (qwen2.5vl:3b, ~3 GB)..."
+      ollama pull qwen2.5vl:3b 2>/dev/null \
+        && ok "qwen2.5vl:3b ready (select it in the DETECT MODE model list)" \
+        || warn "VL model pull skipped - get it later: ollama pull qwen2.5vl:3b"
+    fi
   else
     info "Skipped. Install later with: pip3 install -r requirements-vision.txt"
   fi

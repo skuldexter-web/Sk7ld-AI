@@ -63,6 +63,11 @@ if ($vans -match '^(y|yes)$') {
     Info "Installing vision stack (ultralytics, opencv-python)..."
     try { & $py -m pip install -r requirements-vision.txt; Ok "Vision stack ready" }
     catch { Warn "Vision stack failed - install later: $py -m pip install -r requirements-vision.txt" }
+    if (Get-Command ollama -ErrorAction SilentlyContinue) {
+        Info "Pulling the optional Qwen2.5-VL vision model (qwen2.5vl:3b, ~3 GB)..."
+        try { ollama pull qwen2.5vl:3b; Ok "qwen2.5vl:3b ready (pick it in DETECT MODE)" }
+        catch { Warn "VL model pull skipped - get it later: ollama pull qwen2.5vl:3b" }
+    }
 } else {
     Info "Skipped vision stack. Install later: $py -m pip install -r requirements-vision.txt"
 }

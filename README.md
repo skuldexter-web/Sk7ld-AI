@@ -36,7 +36,11 @@ The chat window doesn't just *talk* about security tools — it **detects your i
 - **🗣️ Wake word "Hey Scot"** — in Voice mode, SK7LD-AI listens for its name. Say *"Hey Scot, scan 10.0.0.5"* and it wakes, strips the name and runs the command. Wake listening is **only** active in Voice mode (never in CLI).
 - **🪐 Animated voice orb** — a glowing **plexus globe** (dots joined by lines on a rotating sphere, with a soft halo and floor shadow) appears over the console while it works, auto-tinted to the active theme. Two motions: **calm & slow** when **listening**, **brighter & pulsing** when **speaking**. Rendered with reused canvas items for smooth, flicker-free ~60 fps.
 - **🖼️ Text-to-image** — generate images from a prompt. Default is a **small** model (`tiny-sd`); switch to bigger ones (`sd-turbo`, `SD 1.5`, `SDXL`) from the dropdown, downloaded on first use. Just ask in chat (*"make a wolf image"*) or use **GENERATE IMAGE**; the finished PNG opens in your viewer. *(Optional image stack — GPU recommended.)*
-- **🎥 Object-detection mode** — flip **DETECT MODE** and SK7LD-AI opens your webcam and runs a fast local **YOLOv8n** model (via `ultralytics`), drawing live bounding boxes + labels. The detected labels feed straight into the assistant — ask *"what do you see?"* and it tells you (and speaks it in Voice mode). Pick the model (`n`/`s`/`m`) and camera from the sidebar. *(Optional vision stack — runs on CPU, GPU faster.)*
+- **🎥 Object-detection mode** — flip **DETECT MODE** and SK7LD-AI opens your webcam. Two recognition engines, pick one in the sidebar:
+  - **YOLOv8** (`n`/`s`/`m`, via `ultralytics`) — fast, real-time **bounding boxes + labels** every frame.
+  - **Qwen2.5-VL 3B** (`qwen2.5vl:3b`, via Ollama) — a **vision-language model** that grabs a frame every few seconds and **describes the scene in words** (and lists objects). Slower, but understands context, text and unusual objects. Pull it with `ollama pull qwen2.5vl:3b`.
+
+  Either way the labels/description feed the assistant — ask *"what do you see?"* and it tells you (and speaks it in Voice mode). Pick the engine + camera from the sidebar. *(Optional vision stack — CPU works, GPU faster.)*
 - **🔌 Hardware scan** — **SCAN HARDWARE** enumerates your USB **RTL-SDR**, **GPS/GNSS**, **Wi-Fi** and **Bluetooth** dongles (by VID:PID + name), plus microphones, speakers and webcams — so you can see what's plugged in for war-driving, RF and voice/vision work.
 - **🎤 Mic / 🔈 speaker / 🎥 camera pickers** — choose which detected microphone and speaker Voice Mode uses, and which camera Object-Detection Mode opens.
 - **🧅 Anonymous mode (Tor)** — one switch routes SK7LD-AI's outbound traffic (public-IP check, weather, self-update) through the Tor SOCKS tunnel. Ollama stays local.
@@ -104,10 +108,12 @@ sudo apt install -y portaudio19-dev libsndfile1 espeak-ng ffmpeg
 # Text-to-image generation (GPU strongly recommended; pick your torch build)
 pip install -r requirements-image.txt
 
-# Object detection (live webcam + YOLOv8n)
+# Object detection (live webcam) - YOLO boxes:
 pip install -r requirements-vision.txt
 # Linux runtime libs for OpenCV + USB/webcam scan (V4L2):
 sudo apt install -y libgl1 libglib2.0-0 usbutils v4l-utils
+# Optional VL "describe the scene" engine (needs only opencv + Ollama):
+ollama pull qwen2.5vl:3b
 # Webcam access without root (/dev/video* is owned by the 'video' group):
 sudo usermod -aG video "$USER"    # then log out / back in
 
@@ -169,7 +175,7 @@ Sk7ld-AI/
 │   ├── updater.py               # self-update (git pull) + Linux system update
 │   ├── voice.py                 # STT/TTS engine + "Hey Scot" wake word (English-only)
 │   ├── imagegen.py              # text-to-image (diffusers, optional)
-│   ├── vision.py                # webcam object detection — YOLOv8n (optional)
+│   ├── vision.py                # webcam recognition — YOLOv8 boxes + Qwen2.5-VL describe
 │   ├── devices.py               # hardware scan: USB SDR/GPS/wifi/BT, mics, cams
 │   ├── sysagent.py              # system agent: open apps, web search, mail, calendar
 │   ├── hashtools.py             # hash identify + encoding decode + crack command
